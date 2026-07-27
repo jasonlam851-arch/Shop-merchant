@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>歌落咖啡 - 商戶後台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+    <header class="bg-gray-800 text-white p-4 shadow-md sticky top-0 z-50">
+        <h1 class="text-xl font-bold">歌落咖啡 - 商戶接單系統</h1>
+    </header>
+
+    <main class="p-4 max-w-lg mx-auto">
+        <section class="bg-white p-5 rounded-xl shadow-sm mb-6">
+            <h2 class="text-lg font-bold mb-3 border-b pb-2">➕ 添加新產品</h2>
+            <div class="flex gap-2 mb-2">
+                <input type="text" id="prod-name" placeholder="產品名稱 (例: 拿鐵)" class="border p-2 rounded flex-1">
+                <input type="number" id="prod-price" placeholder="價格 (HKD)" class="border p-2 rounded w-24">
+            </div>
+            <button id="add-prod-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded font-bold mt-2 transition">儲存產品</button>
+        </section>
+
+        <section>
+            <h2 class="text-lg font-bold mb-3">🔔 最新訂單</h2>
+            <div id="orders-container" class="space-y-4">
+                <p class="text-gray-500">等待訂單中...</p>
+            </div>
+        </section>
+    </main>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, doc, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        // 已更新為你的 Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyAw3jg3Nl1nJEELVR3a8JSb7BmXw-P18f0",
+            authDomain: "thop-97fa4.firebaseapp.com",
+            projectId: "thop-97fa4",
+            storageBucket: "thop-97fa4.firebasestorage.app",
+            messagingSenderId: "233805339105",
+            appId: "1:233805339105:web:ebbfcd30c61d4900809aa0",
+            measurementId: "G-YDWVEGL8PL"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        document.getElementById("add-prod-btn").onclick = async () => {
+            const name = document.getElementById("prod-name").value;
+            const price = document.getElementById("prod-price").value;
+            if(!name || !price) return alert("請填寫完整資訊");
+
+            const btn = document.getElementById("add-prod-btn");
+            btn.disabled = true;
+            btn.innerText = "儲存中...";
+
+            try {
+                await addDoc(collection(db, "products"), { name, price: Number(price) });
+                alert("產品已儲存！客戶端重整後即可看到。");
+                document.getElementById("prod-name").value = "";
+                document.getElementById("prod-price").value = "";
+            } catch(e) {
+                console.error(e);
+                alert("儲存失敗，請檢查資料庫規則是否設定正確");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "儲存產品";
+            }
+        };
+
+        const q = query(collection(db, "orders"), orderBy("timestamp", "desc"));
+        onSnapshot(q, (snapshot) => {
+            const container = document.getElementById("orders-container");
+            container.innerHTML = "";
+
+            if(snapshot.empty) {
+                container.innerHTML = "<p class='text-gray-500'>目前沒有訂單</p>";
+                return;
+            }
+
+            snapshot.forEach((docSnap) => {
+                const data = docSnap.data();
+                const id = docSnap.id;
+                
+                // 處理可能沒有 items 的情況
+                const items = data.items || [];
+                let itemsHtml = items.map(i => `<li class="mb-1">${i.name} <span class="text-gray-500 text-sm">(${i.ice}, ${i.sugar})</span></li>`).join('');
+                
+                let statusBadge = data.status === 'pending' 
+                    ? `<span class="bg-red-100 text-red-600 px-2 py-1 rounded text-sm font-bold animate-pulse">未接單</span>`
+                    : `<span class="bg-green-100 text-green-600 px-2 py-1 rounded text-sm font-bold">已接單</span>`;
+                
+                let btnHtml = data.status === 'pending'
+                    ? `<button onclick="acceptOrder('${id}')" class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded shadow w-full mt-3 font-bold transition">確認接單</button>`
+                    : '';
+
+                // 格式化時間
+                let timeString = "時間未知";
+                if (data.timestamp) {
+                    const date = data.timestamp.toDate();
+                    timeString = `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
+                }
+
+                container.innerHTML += `
+                    <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 ${data.status === 'pending' ? 'border-red-500' : 'border-green-500'}">
+                        <div class="flex justify-between items-center mb-2 border-b pb-2">
+                            <span class="text-sm font-bold text-gray-700">🕒 ${timeString} | 單號: ${id.slice(-4).toUpperCase()}</span>
+                            ${statusBadge}
+                        </div>
+                        <ul class="font-bold text-gray-800 mb-3 list-disc pl-5 mt-2">${itemsHtml}</ul>
+                        <p class="text-right text-gray-600 font-bold border-t pt-2">總計: HKD $${data.total}</p>
+                        ${btnHtml}
+                    </div>
+                `;
+            });
+        }, (error) => {
+            console.error("讀取訂單失敗:", error);
+            document.getElementById("orders-container").innerHTML = "<p class='text-red-500'>讀取失敗，請檢查資料庫規則(Firestore Rules)。</p>";
+        });
+
+        window.acceptOrder = async (orderId) => {
+            try {
+                const orderRef = doc(db, "orders", orderId);
+                await updateDoc(orderRef, { status: "accepted" });
+            } catch(e) {
+                console.error("接單失敗:", e);
+                alert("接單失敗");
+            }
+        };
+    </script>
+</body>
+</html>
